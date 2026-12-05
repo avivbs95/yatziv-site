@@ -1,0 +1,35 @@
+name: Copy MediaPipe files for the pilot
+
+on:
+  push:
+    paths: ['.github/workflows/mediapipe.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Download MediaPipe library, wasm and face model
+        run: |
+          set -e
+          V=0.10.14
+          D=pilot/mp
+          B=https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@$V
+          mkdir -p $D/wasm
+          curl -fsSL "$B/vision_bundle.mjs" -o $D/vision_bundle.mjs
+          for f in vision_wasm_internal.js vision_wasm_internal.wasm vision_wasm_nosimd_internal.js vision_wasm_nosimd_internal.wasm; do
+            curl -fsSL "$B/wasm/$f" -o "$D/wasm/$f"
+          done
+          curl -fsSL https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task -o $D/face_landmarker.task
+          ls -la $D $D/wasm
+      - name: Commit the files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add pilot/mp
+          git diff --cached --quiet || git commit -m "Add MediaPipe files for the pilot"
+          git push

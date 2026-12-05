@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>פיילוט זיהוי תנועת ראש</title>
+<style>
+:root{
+  --bg:#f2f5f7; --surface:#ffffff; --ink:#14202b; --muted:#5b6876; --line:#d5dbe2;
+  --accent:#0d6e6e; --accent-ink:#ffffff; --ok:#1fa34a; --no:#d93025; --idle:#b8c2cc;
+  --f:"Assistant",system-ui,-apple-system,"Segoe UI",Arial,sans-serif;
+}
+@media (prefers-color-scheme: dark){:root{
+  --bg:#0f161c; --surface:#18222b; --ink:#e6edf2; --muted:#9aa8b5; --line:#2c3a46;
+  --accent:#4fb8b0; --accent-ink:#06201f; --idle:#4a5866; color-scheme:dark}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--f);font-size:17px;line-height:1.5}
+.wrap{max-width:560px;margin:0 auto;padding:16px max(16px,env(safe-area-inset-right)) 40px max(16px,env(safe-area-inset-left));display:flex;flex-direction:column;gap:14px}
+h1{font-size:1.5rem;margin:0}
+h2{font-size:1.1rem;margin:0}
+p{margin:0}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.note{color:var(--muted);font-size:.92rem}
+label.f{display:flex;flex-direction:column;gap:4px;font-weight:600}
+select{font:inherit;padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.row{display:flex;gap:12px;flex-wrap:wrap}.row>*{flex:1 1 150px;min-width:0}
+.chk{display:flex;gap:8px;align-items:center;font-weight:400}
+.chk input{width:20px;height:20px;accent-color:var(--accent)}
+button{font:inherit;font-weight:600;cursor:pointer;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink);padding:10px 14px}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-size:1.1rem;padding:14px}
+button:focus-visible,select:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+ol{margin:0;padding-inline-start:20px}
+.err{color:var(--no);font-weight:600}
+/* practice screen: white "chart" with the thin status frame at the very edge */
+#run{position:fixed;inset:0;background:#ffffff;color:#14202b;display:flex;flex-direction:column}
+#frame{position:fixed;inset:0;border:6px solid var(--idle);pointer-events:none;z-index:5;transition:border-color .12s}
+#frame.ok{border-color:var(--ok)} #frame.no{border-color:var(--no)}
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:calc(env(safe-area-inset-top) + 14px) 18px 0}
+.top button{background:#fff;color:#14202b;border-color:#d5dbe2}
+#state{font-weight:700}
+.stage{flex:1;display:flex;align-items:center;justify-content:center;position:relative}
+#target{width:min(22vw,90px);aspect-ratio:1;border-radius:50%;background:#000;display:flex;align-items:center;justify-content:center}
+#target::after{content:"";width:22%;aspect-ratio:1;border-radius:50%;background:#fff}
+#msg{position:absolute;bottom:8%;left:16px;right:16px;text-align:center;font-weight:700;font-size:1.1rem}
+.bottom{padding:0 18px calc(env(safe-area-inset-bottom) + 18px);display:flex;flex-direction:column;gap:10px}
+.clock{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.clock b{font-size:2.4rem;font-variant-numeric:tabular-nums;line-height:1}
+.clock span{color:#5b6876;font-variant-numeric:tabular-nums}
+.meter{position:relative;height:26px;border-radius:13px;background:#eef1f4;direction:ltr}
+.meter .th{position:absolute;top:0;bottom:0;width:2px;background:#5b6876}
+.meter .mid{position:absolute;top:4px;bottom:4px;left:50%;width:1px;background:#b8c2cc}
+#needle{position:absolute;top:3px;width:20px;height:20px;border-radius:50%;background:#0d6e6e;left:calc(50% - 10px)}
+#dbg{font-size:.85rem;color:#5b6876;font-variant-numeric:tabular-nums;display:grid;grid-template-columns:repeat(3,1fr);gap:2px 10px}
+#vid{position:fixed;width:2px;height:2px;opacity:0;top:0;left:0;transform:scaleX(-1)}
+#vid.show{width:120px;height:90px;opacity:1;top:calc(env(safe-area-inset-top) + 64px);left:14px;border-radius:8px;z-index:4;object-fit:cover}
+.sum{display:grid;grid-template-columns:1fr auto;gap:6px 12px;font-variant-numeric:tabular-nums}
+.sum b{text-align:left}
+@media (prefers-reduced-motion:reduce){#frame{transition:none}}
+</style>
+</head>
+<body>
+
+<main class="wrap" id="setup">
+  <h1>פיילוט: זיהוי תנועת ראש במצלמה</h1>
+  <p class="note">דף ניסיון נפרד מהאפליקציה. המצלמה הקדמית מזהה את סיבוב הראש. מסגרת ירוקה = תנועה בטווח הנדרש, אדומה = אין תנועה מספקת, והשעון רץ רק כשהמסגרת ירוקה.</p>
+
+  <div class="card">
+    <h2>הגדרות</h2>
+    <div class="row">
+      <label class="f">סוג התנועה
+        <select id="axis"><option value="yaw">"לא" · ימינה ושמאלה</option><option value="pitch">"כן" · למעלה ולמטה</option></select>
+      </label>
+      <label class="f">טווח נדרש
+        <select id="th"><option value="10">10° לכל צד</option><option value="15" selected>15° לכל צד</option><option value="20">20° לכל צד</option><option value="t15">15° טווח כולל</option></select>
+      </label>
+    </div>
+    <div class="row">
+      <label class="f">מטרונום
+        <select id="bpm"><option value="0">בלי</option><option>60</option><option>80</option><option selected>100</option><option>120</option><option>140</option><option>160</option></select>
+      </label>
+      <div style="display:flex;flex-direction:column;gap:6px;justify-content:flex-end">
+        <label class="chk"><input type="checkbox" id="prev"> תצוגת מצלמה קטנה</label>
+        <label class="chk"><input type="checkbox" id="dbgOn" checked> מספרים לבדיקה</label>
+      </div>
+    </div>
+    <button class="primary" id="go">התחלה</button>
+    <p class="err" id="err" hidden></p>
+  </div>
+
+  <div class="card">
+    <h2>איך בודקים</h2>
+    <ol>
+      <li>מעמידים את הטלפון על מעמד בגובה העיניים, במרחק 40–60 ס״מ, כך שכל הפנים בתמונה. תאורה טובה מלפנים.</li>
+      <li>אחרי "התחלה" מסתכלים ישר על הנקודה 2 שניות בלי לזוז. זה הכיול של "מרכז".</li>
+      <li>מזיזים את הראש בקצב המטרונום ומשאירים את המבט על הנקודה. כדאי לנסות גם תנועה קטנה מדי, תנועה רק לצד אחד ועצירה, ולראות שהמסגרת מגיבה נכון.</li>
+      <li>בסוף לוחצים "סיום" ומעתיקים את הסיכום אליי, כדי שנכוון את הספים.</li>
+    </ol>
+    <p class="note">הווידאו מעובד בטלפון בלבד. הוא לא נשמר ולא נשלח לשום מקום. בפעם הראשונה הדף מוריד את מודל הזיהוי של Google (כ-4 מגה).</p>
+  </div>
+</main>
+
+<section id="run" hidden>
+  <div id="frame"></div>
+  <div class="top">
+    <span id="state">טוען…</span>
+    <div style="display:flex;gap:8px"><button id="recal">כיול מחדש</button><button id="stop">סיום</button></div>
+  </div>
+  <div class="stage"><div id="target" aria-label="נקודת מבט"></div><p id="msg"></p></div>
+  <div class="bottom">
+    <div class="meter" aria-hidden="true"><span class="mid"></span><span class="th" id="thL"></span><span class="th" id="thR"></span><span id="needle"></span></div>
+    <div class="clock"><b id="clock">0:00</b><span id="clockSub">מתוך 0:00</span></div>
+    <div id="dbg"></div>
+  </div>
+</section>
+<video id="vid" playsinline muted autoplay></video>
+
+<main class="wrap" id="res" hidden>
+  <div class="card">
+    <h2>סיכום הניסיון</h2>
+    <div class="sum" id="sum"></div>
+    <div class="row"><button id="copy">העתקת הסיכום</button><button class="primary" id="again">ניסיון נוסף</button></div>
+    <textarea id="copyTxt" rows="8" readonly hidden style="width:100%;font:inherit"></textarea>
+  </div>
+</main>
+
+<script type="module">
+const $=id=>document.getElementById(id);
+const VER='0.10.14';
+const LIB=`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VER}/vision_bundle.mjs`;
+const WASM=`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VER}/wasm`;
+const MODEL='https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
+const HYST=4;          // degrees the head must come back before a turning point counts
+const CALIB_MS=2000;
+
+let cfg={}, lm=null, stream=null, running=false, phase='idle', raf=0;
+let base=0, calib=[], calibT0=0, sm=null, dir=0, ext=0, lastTP=null;
+let lastValid=-1e9, faceT=0, lastVT=-1, lastNow=0, validMs=0, totalMs=0;
+let half=0, okHalf=0, hiList=[], loList=[], frames=0, t0=0, lastHi=0, lastLo=0, ac=null, metro=0, side=0, wake=null;
+
+function readCfg(){const th=$('th').value;
+  cfg={axis:$('axis').value,T:th==='t15'?15:+th,mode:th==='t15'?'total':'side',bpm:+$('bpm').value,prev:$('prev').checked,dbg:$('dbgOn').checked};}
+
+// 4x4 facial transformation matrix (column-major) -> yaw / pitch in degrees
+function angles(d){const R=(r,c)=>d[c*4+r];
+  return {yaw:Math.asin(Math.max(-1,Math.min(1,-R(2,0))))*180/Math.PI, pitch:Math.atan2(R(2,1),R(2,2))*180/Math.PI};}
+const winMs=()=>cfg.bpm?Math.max(1200,2.6*60000/cfg.bpm):2500;
+const fmt=ms=>{const s=Math.floor(ms/1000);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+
+async function loadModel(){
+  if(lm)return lm;
+  const {FilesetResolver,FaceLandmarker}=await import(LIB);
+  const vision=await FilesetResolver.forVisionTasks(WASM);
+  const opts=d=>({baseOptions:{modelAssetPath:MODEL,delegate:d},runningMode:'VIDEO',numFaces:1,outputFacialTransformationMatrixes:true});
+  try{lm=await FaceLandmarker.createFromOptions(vision,opts('GPU'))}catch(e){lm=await FaceLandmarker.createFromOptions(vision,opts('CPU'))}
+  return lm;}
+
+async function start(){
+  readCfg();$('err').hidden=true;
+  try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume&&ac.resume()}catch(e){ac=null}
+  $('setup').hidden=true;$('res').hidden=true;$('run').hidden=false;setFrame('');
+  $('state').textContent='מפעיל מצלמה…';$('msg').textContent='';
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:480}},audio:false});
+    const v=$('vid');v.srcObject=stream;v.className=cfg.prev?'show':'';await v.play();
+    $('state').textContent='טוען את מודל הזיהוי…';
+    await loadModel();
+  }catch(e){fail(e);return}
+  try{if(navigator.wakeLock)wake=await navigator.wakeLock.request('screen')}catch(e){}
+  setMeter();running=true;beginCalib();t0=performance.now();frames=0;
+  raf=requestAnimationFrame(loop);}
+
+function fail(e){stopAll();$('run').hidden=true;$('setup').hidden=false;
+  const m=String(e&&e.name||e);
+  $('err').textContent=/NotAllowed|Permission/.test(m)?'לא התקבלה גישה למצלמה. אשרו גישה למצלמה בהגדרות הדפדפן ונסו שוב.':
+    /NotFound|Overconstrained/.test(m)?'לא נמצאה מצלמה קדמית במכשיר.':'שגיאה בטעינה: '+m+'. בדקו חיבור לאינטרנט ונסו שוב.';
+  $('err').hidden=false;}
+
+function beginCalib(){phase='calib';calib=[];calibT0=performance.now();sm=null;dir=0;lastTP=null;lastValid=-1e9;
+  validMs=0;totalMs=0;half=0;okHalf=0;hiList=[];loList=[];lastHi=0;lastLo=0;stopMetro();
+  $('state').textContent='כיול';$('msg').textContent='הסתכלו ישר על הנקודה, בלי לזוז';setFrame('');}
+
+function beginRun(){phase='run';$('msg').textContent='';startMetro();}
+
+function onAngle(a,now){
+  if(phase==='calib'){calib.push(a);
+    if(now-calibT0>CALIB_MS&&calib.length>=8){const s=[...calib].sort((x,y)=>x-y);base=s[s.length>>1];beginRun()}
+    return}
+  const rel=a-base; sm=sm==null?rel:sm+0.6*(rel-sm);
+  if(dir===0){if(sm>ext+HYST){dir=1;ext=sm}else if(sm<ext-HYST){dir=-1;ext=sm}else if(lastTP==null&&Math.abs(sm)<HYST)ext=sm}
+  else if(dir===1){if(sm>ext)ext=sm;else if(sm<ext-HYST){turn(ext,1,now);dir=-1;ext=sm}}
+  else{if(sm<ext)ext=sm;else if(sm>ext+HYST){turn(ext,-1,now);dir=1;ext=sm}}
+  needle(sm);}
+
+function turn(v,sign,now){
+  if(lastTP&&lastTP.sign!==sign){const hi=Math.max(v,lastTP.v),lo=Math.min(v,lastTP.v);
+    const ok=cfg.mode==='side'?(hi>=cfg.T&&lo<=-cfg.T):(hi-lo>=cfg.T);
+    half++;hiList.push(hi);loList.push(-lo);lastHi=hi;lastLo=-lo;if(ok){okHalf++;lastValid=now}}
+  lastTP={v,sign};}
+
+function loop(now){
+  if(!running)return;
+  const v=$('vid');
+  if(v.readyState>=2&&v.currentTime!==lastVT){lastVT=v.currentTime;let r=null;
+    try{r=lm.detectForVideo(v,now)}catch(e){}
+    frames++;const m=r&&r.facialTransformationMatrixes&&r.facialTransformationMatrixes[0];
+    if(m){faceT=now;onAngle(angles(m.data)[cfg.axis],now)}}
+  const dt=lastNow?Math.min(100,now-lastNow):0;lastNow=now;
+  const face=now-faceT<600;
+  if(phase==='calib'&&!face)$('msg').textContent='הפנים לא מזוהות. ודאו שכל הפנים בתמונה ושיש אור';
+  else if(phase==='calib')$('msg').textContent='הסתכלו ישר על הנקודה, בלי לזוז';
+  if(phase==='run'){totalMs+=dt;const ok=face&&now-lastValid<winMs();if(ok)validMs+=dt;
+    setFrame(ok?'ok':'no');
+    $('state').textContent=ok?'תנועה תקינה':(!face?'הפנים לא מזוהות':'אין תנועה בטווח');
+    $('msg').textContent=!face?'ודאו שכל הפנים בתמונה':'';
+    $('clock').textContent=fmt(validMs);$('clockSub').textContent='מתוך '+fmt(totalMs);}
+  if(cfg.dbg){const fps=frames/Math.max(1,(now-t0)/1000);
+    $('dbg').innerHTML=`<span>זווית ${sm==null?'–':sm.toFixed(0)+'°'}</span><span>צד א ${lastHi.toFixed(0)}°</span><span>צד ב ${lastLo.toFixed(0)}°</span>`+
+      `<span>חצאי מחזור ${okHalf}/${half}</span><span>${fps.toFixed(0)} תמונות/שנ׳</span><span>${cfg.bpm?cfg.bpm+' פעימות':'בלי מטרונום'}</span>`}
+  else $('dbg').innerHTML='';
+  raf=requestAnimationFrame(loop);}
+
+function setFrame(c){$('frame').className=c}
+function setMeter(){const p=x=>50+Math.max(-48,Math.min(48,x/40*50));
+  const t=cfg.mode==='side'?cfg.T:cfg.T/2;$('thL').style.left=p(-t)+'%';$('thR').style.left=p(t)+'%';}
+function needle(x){$('needle').style.left=`calc(${50+Math.max(-48,Math.min(48,x/40*50))}% - 10px)`}
+
+function click(){if(!ac)return;side=1-side;const t=ac.currentTime,o=ac.createOscillator(),g=ac.createGain();
+  o.frequency.value=side?880:660;g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(0.5,t+0.005);g.gain.exponentialRampToValueAtTime(0.0001,t+0.06);
+  o.connect(g).connect(ac.destination);o.start(t);o.stop(t+0.07)}
+function startMetro(){stopMetro();if(cfg.bpm){click();metro=setInterval(click,60000/cfg.bpm)}}
+function stopMetro(){if(metro){clearInterval(metro);metro=0}}
+
+function stopAll(){running=false;cancelAnimationFrame(raf);stopMetro();
+  if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
+  try{wake&&wake.release()}catch(e){}wake=null;lastNow=0;lastVT=-1;}
+
+function finish(){const fps=frames/Math.max(1,(performance.now()-t0)/1000);stopAll();
+  const avg=a=>a.length?(a.reduce((x,y)=>x+y,0)/a.length).toFixed(0)+'°':'–';
+  const pct=totalMs?Math.round(validMs/totalMs*100):0;
+  const rows=[['סוג תנועה',cfg.axis==='yaw'?'"לא" · אופקי':'"כן" · אנכי'],['סף',cfg.mode==='side'?cfg.T+'° לכל צד':cfg.T+'° טווח כולל'],
+    ['מטרונום',cfg.bpm?cfg.bpm+' פעימות לדקה':'בלי'],['זמן כולל',fmt(totalMs)],['זמן שנספר',fmt(validMs)+' ('+pct+'%)'],
+    ['חצאי מחזור תקינים',okHalf+' מתוך '+half],['טווח ממוצע לצד א',avg(hiList)],['טווח ממוצע לצד ב',avg(loList)],
+    ['קצב זיהוי',fps.toFixed(0)+' תמונות בשנייה'],['דפדפן',((navigator.userAgent.match(/\(([^)]*)\)/)||[,''])[1]).slice(0,60)]];
+  $('sum').innerHTML=rows.map(r=>`<span>${r[0]}</span><b>${r[1]}</b>`).join('');
+  $('copyTxt').value='פיילוט זיהוי תנועת ראש\n'+rows.map(r=>r[0]+': '+r[1]).join('\n');$('copyTxt').hidden=true;$('copy').textContent='העתקת הסיכום';
+  $('run').hidden=true;$('res').hidden=false;window.scrollTo(0,0);}
+
+$('go').onclick=start;
+$('stop').onclick=()=>{phase==='run'?finish():(stopAll(),$('run').hidden=true,$('setup').hidden=false)};
+$('recal').onclick=()=>{if(running)beginCalib()};
+$('again').onclick=()=>{$('res').hidden=true;$('setup').hidden=false};
+$('copy').onclick=()=>{const t=$('copyTxt').value,fb=()=>{$('copyTxt').hidden=false;$('copyTxt').select()};
+  try{navigator.clipboard.writeText(t).then(()=>{$('copy').textContent='הועתק'},fb)}catch(e){fb()}};
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&running){phase==='run'?finish():stopAll()}});
+</script>
+</body>
+</html>
